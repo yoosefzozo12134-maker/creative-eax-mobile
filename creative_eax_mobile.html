@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Creative EAX Mobile</title>
+<style>
+:root{color-scheme:dark;--bg:#101923;--panel:#1b2938;--line:#34485d;--blue:#0876ce;--muted:#a9bacb}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(150deg,#0c1722,#172b40);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#f3f7fb;padding:18px}
+main{max-width:620px;margin:auto}.head{display:flex;align-items:center;gap:12px;margin:8px 0 18px}.logo{background:#0754a5;border-radius:13px;padding:12px;font-size:27px}.sub{color:var(--muted);font-size:12px;margin-top:3px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px;margin:12px 0}
+h1{font-size:21px;margin:0}h2{font-size:16px;margin:0 0 12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
+button,select,.filelabel{background:#24384d;color:white;border:1px solid #49617a;border-radius:9px;padding:12px;font-size:15px}
+button{cursor:pointer}button.primary,.selected{background:var(--blue);border-color:#51a9f2}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:9px}.tabs button{font-weight:600}
+input[type=range]{width:100%;accent-color:#28a0ff}input[type=checkbox]{width:20px;height:20px;accent-color:#1688e9}
+select{width:100%}.filelabel{display:block;text-align:center}.filelabel input{display:block;width:100%;margin-top:10px}
+.small{font-size:12px;color:var(--muted);line-height:1.55}.status{padding:10px;background:#101e2b;border-radius:9px;color:#c9d9e8;font-size:13px;line-height:1.5}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+</style>
+</head>
+<body>
+<main>
+<header class="head"><div class="logo">♫</div><div><h1>CREATIVE EAX</h1><div class="sub">MOBILE AUDIO EFFECTS CONSOLE</div></div></header>
+<section class="panel">
+<h2>مصدر الصوت</h2>
+<div class="tabs"><button id="voiceTab" class="primary">🎙️ صوت المايك</button><button id="musicTab">♫ ملف موسيقي</button></div>
+<p class="small" id="modeInfo">معالجة صوت الميكروفون مباشرة داخل المتصفح.</p>
+<label id="fileWrap" class="filelabel" hidden>اختر أغنية من جهازك<input id="audioFile" type="file" accept="audio/*"></label>
+</section>
+<section class="panel">
+<h2>Environmental Effects</h2>
+<div class="row"><label for="enabled">تفعيل المؤثرات</label><input id="enabled" type="checkbox" checked></div>
+<div class="row"><label for="preset">Environment</label></div>
+<select id="preset"><option value="room">Room</option><option value="hall">Concert Hall</option><option value="auditorium">Auditorium</option><option value="cave">Cave</option><option value="studio">Studio</option></select>
+<div class="row"><label for="reverb">Reverb</label><output id="reverbOut">35%</output></div><input id="reverb" type="range" min="0" max="100" value="35">
+<div class="row"><label for="echo">Echo</label><output id="echoOut">20%</output></div><input id="echo" type="range" min="0" max="100" value="20">
+</section>
+<section class="panel">
+<h2>Equalizer</h2>
+<div id="eq"></div>
+<div class="row"><label for="bass">Bass Boost</label><output id="bassOut">0 dB</output></div><input id="bass" type="range" min="-12" max="12" value="0">
+<div class="row"><label for="treble">Treble</label><output id="trebleOut">0 dB</output></div><input id="treble" type="range" min="-12" max="12" value="0">
+</section>
+<section class="panel">
+<h2 id="sourceHeading">الميكروفون</h2>
+<div class="row"><label for="monitor">اسمع المعالجة على الآيفون (اختياري)</label><input id="monitor" type="checkbox"></div>
+<div class="actions"><button class="primary" id="start">تشغيل الميكروفون</button><button id="stop">إيقاف الصوت</button></div>
+<p class="small">في وضع الميكروفون، المراقبة مغلقة افتراضياً لتجنب الصدى والصفير. فعّلها فقط إذا كنت تستخدم سماعة رأس.</p>
+<div id="status" class="status" role="status">جاهز. اختر وضعاً ثم اضغط تشغيل.</div>
+</section>
+<p class="small">تنبيه: هذا ملف تجريبي مستقل. قد يمنع iOS الوصول للميكروفون من ملف محلي؛ إذا لم يظهر طلب الإذن، يلزم تشغيل الصفحة من موقع HTTPS. كما أن Safari لا يضمن إرسال الصوت المعالج إلى مدخل USB/بلوتوث الخاص بمايكسر V8 أو إلى PS5.</p>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const freqs=[60,250,1000,4000,12000], names=['60 Hz','250 Hz','1 kHz','4 kHz','12 kHz'];
+$('eq').innerHTML=freqs.map((f,i)=>`<div class="row"><label for="eq${i}">${names[i]}</label><output id="eqout${i}">0 dB</output></div><input id="eq${i}" type="range" min="-12" max="12" value="0">`).join('');
+let mode='voice',ctx=null,stream=null,media=null,objectUrl=null,nodes=[],monitorGain=null;
+function say(s){$('status').textContent=s}
+function stop(){
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ if(media){media.pause();media.removeAttribute('src');media.load();media=null}
+ if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null}
+ if(ctx){ctx.close().catch(()=>{});ctx=null}
+ nodes=[];monitorGain=null;
+}
+function setMode(m){
+ stop();mode=m;
+ $('voiceTab').classList.toggle('primary',m==='voice');$('musicTab').classList.toggle('primary',m==='music');
+ $('fileWrap').hidden=m!=='music';
+ $('sourceHeading').textContent=m==='voice'?'الميكروفون':'ملف موسيقي';
+ $('start').textContent=m==='voice'?'تشغيل الميكروفون':'تشغيل الأغنية';
+ $('modeInfo').textContent=m==='voice'?'معالجة صوت الميكروفون مباشرة.':'معالجة ملف صوتي تختاره من جهازك.';
+ say('تم اختيار '+(m==='voice'?'وضع الميكروفون':'وضع الموسيقى')+'.');
+}
+function makeImpulse(seconds,decay){
+ const rate=ctx.sampleRate,length=Math.floor(rate*seconds),buf=ctx.createBuffer(2,length,rate);
+ for(let c=0;c<2;c++){let d=buf.getChannelData(c);for(let i=0;i<length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/length,decay)}
+ return buf;
+}
+function buildGraph(input){
+ ctx=new (window.AudioContext||window.webkitAudioContext)();
+ const chain=freqs.map((f,i)=>{let n=ctx.createBiquadFilter();n.type='peaking';n.frequency.value=f;n.Q.value=1;return n});
+ input.connect(chain[0]);for(let i=0;i<chain.length-1;i++)chain[i].connect(chain[i+1]);
+ const dry=ctx.createGain(),convolver=ctx.createConvolver(),wet=ctx.createGain(),delay=ctx.createDelay(1),feedback=ctx.createGain(),echoWet=ctx.createGain(),sum=ctx.createGain();
+ convolver.buffer=makeImpulse(2.8,2.3);chain[4].connect(dry);chain[4].connect(convolver);convolver.connect(wet);
+ chain[4].connect(delay);delay.connect(feedback);feedback.connect(delay);delay.connect(echoWet);
+ dry.connect(sum);wet.connect(sum);echoWet.connect(sum);
+ monitorGain=ctx.createGain();sum.connect(monitorGain);monitorGain.connect(ctx.destination);
+ nodes={chain,dry,wet,delay,feedback,echoWet};
+ apply();return nodes;
+}
+function apply(){
+ if(!ctx||!nodes.chain)return;
+ const active=$('enabled').checked?1:0,preset=$('preset').value;
+ const reverb=+$('reverb').value,echo=+$('echo').value;
+ nodes.wet.gain.value=active*reverb/100*.65;
+ nodes.delay.delayTime.value=preset==='cave'?.32:.19;
+ nodes.feedback.gain.value=active*echo/100*.55;
+ nodes.echoWet.gain.value=active*echo/100*.5;
+ nodes.dry.gain.value=1;
+ nodes.chain.forEach((n,i)=>{let g=+$('eq'+i).value;if(i===0)g+=+$('bass').value;if(i===4)g+=+$('treble').value;n.gain.value=$('enabled').checked?g:0});
+ if(monitorGain)monitorGain.gain.value=(mode==='voice'&&!$('monitor').checked)?0:.9;
+}
+function updateLabels(){
+ ['reverb','echo'].forEach(id=>$(id+'Out').textContent=$(id).value+'%');
+ ['bass','treble'].forEach(id=>$(id+'Out').textContent=$(id).value+' dB');
+ freqs.forEach((f,i)=>$('eqout'+i).textContent=$('eq'+i).value+' dB');
+ apply();
+}
+$('voiceTab').onclick=()=>setMode('voice');$('musicTab').onclick=()=>setMode('music');
+$('start').onclick=async()=>{
+ try{
+ stop();
+ if(mode==='voice'){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('المتصفح لا يتيح الميكروفون هنا. افتح الصفحة من Safari عبر HTTPS.');return}
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const localCtx=new (window.AudioContext||window.webkitAudioContext)();ctx=localCtx;
+  buildGraph(ctx.createMediaStreamSource(stream));
+  await ctx.resume();say('الميكروفون يعمل. المعالجة داخل Safari بدأت.');
+ }else{
+  const file=$('audioFile').files[0];if(!file){say('اختر ملفاً صوتياً أولاً.');return}
+  objectUrl=URL.createObjectURL(file);media=new Audio();media.src=objectUrl;media.loop=true;
+  ctx=new (window.AudioContext||window.webkitAudioContext)();buildGraph(ctx.createMediaElementSource(media));
+  await ctx.resume();await media.play();say('تشغيل الملف الصوتي مع المؤثرات.');
+ }
+ }catch(e){say('تعذر التشغيل: '+(e.message||e.name)+'. تحقق من إذن الميكروفون أو جرّب Safari.')}
+};
+$('stop').onclick=()=>{stop();say('تم إيقاف الصوت.')};
+['reverb','echo','bass','treble','enabled','preset','monitor',...freqs.map((f,i)=>'eq'+i)].forEach(id=>$(id).addEventListener('input',updateLabels));
+setMode('voice');updateLabels();
+})();
+</script>
+</body></html>
